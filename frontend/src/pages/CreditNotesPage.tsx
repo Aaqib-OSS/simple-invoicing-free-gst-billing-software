@@ -178,8 +178,6 @@ export default function CreditNotesPage() {
   // Refs let the preload effect read the current direction and update search
   // params without listing them in its deps (which would re-fetch on URL
   // updates or manual tab switches).
-  const directionRef = useRef(direction);
-  directionRef.current = direction;
   const setSearchParamsRef = useRef(setSearchParams);
   setSearchParamsRef.current = setSearchParams;
   const load = useLoadStatus();
@@ -251,7 +249,9 @@ export default function CreditNotesPage() {
   /* An unfinished new credit note is kept in the browser (#870, step 5). */
   const draft = useCreditNoteDraft({
     formOpen,
-    ready: !loadingBootstrap && !invoicePreloading,
+    ready: !loadingBootstrap && !invoicePreloading && company !== null,
+    // The company arrives with the customers and bills, or none of them do.
+    listsFailed: !loadingBootstrap && company === null,
     link: { ledgerId: queryLedgerId, invoiceId: queryInvoiceId },
     invoices: allInvoices,
     ledgers,
@@ -436,9 +436,6 @@ export default function CreditNotesPage() {
           // leave the user on Sales staring at an empty invoice list.
           const nextDirection: CreditNoteDirection =
             invoiceRes.data.voucher_type === 'purchase' ? 'inward' : 'outward';
-          if (directionRef.current !== nextDirection) {
-            setLoadingBootstrap(true);
-          }
           setDirection(nextDirection);
           setSelectedLedgerId(String(invoiceRes.data.ledger_id));
           setSelectedInvoiceIds(preloadedInvoiceIds(invoiceRes.data));
