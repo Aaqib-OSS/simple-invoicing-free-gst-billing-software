@@ -67,7 +67,7 @@ function saveBlob(blob: Blob, name: string) {
   window.URL.revokeObjectURL(url);
 }
 
-type Editing = { id: number | null; input: TemplateInput };
+type Editing = { id: number | null; input: TemplateInput; importedFrom?: string };
 
 /** Settings → Document templates: each company's own HTML + CSS designs, rendered to PDF on the server. */
 export default function DocumentTemplatesPage() {
@@ -114,6 +114,10 @@ export default function DocumentTemplatesPage() {
     const parsed = parseImportFile(file.name, await file.text());
     if ('error' in parsed) {
       setError(parsed.error);
+      return;
+    }
+    if ('draft' in parsed) {
+      setEditing({ id: null, input: parsed.draft, importedFrom: file.name });
       return;
     }
     try {
@@ -290,7 +294,7 @@ function TemplateEditor({
   const allowTax = allowsTaxVariables(input.document_types, meta);
   const groups = useMemo(() => paletteGroups(meta.variables, { allowTax, filter }), [meta.variables, allowTax, filter]);
   const custom = customFieldsFrom(rows);
-  const dirty = isTemplateDirty(
+  const dirty = Boolean(initial.importedFrom) || isTemplateDirty(
     { input: { ...initial.input, custom_fields: undefined }, customFields: startFields },
     { input: { ...input, custom_fields: undefined }, customFields: custom.fields },
   );
@@ -470,6 +474,9 @@ function TemplateEditor({
               </div>
               <fieldset className="field field--full" style={{ border: 0, padding: 0, margin: 0 }}>
                 <legend style={{ fontWeight: 600, marginBottom: 6 }}>Used for</legend>
+                {initial.importedFrom && (
+                  <p className="field-hint">Imported from {initial.importedFrom}.{input.document_types.length === 0 && ' Tick what this design is for, then Save.'}</p>
+                )}
                 {opened.migratedFromTaxInvoice ? (
                   <small className="field-hint" style={{ display: 'block', marginBottom: 6 }}>
                     This was a Tax Invoice design. Under the composition scheme it is for Bill of Supply. Save to keep the change.
