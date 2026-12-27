@@ -175,6 +175,61 @@ describe('DueInvoiceRow', () => {
     expect(html).not.toContain('overdue-badge');
   });
 
+  test.each([
+    ['sales', 3, ' · due 01-12-2026 · Due in 3 days'],
+    ['purchase', 3, ' · due 01-12-2026 · Due in 3 days'],
+    ['sales', 0, ' · due 01-12-2026 · Due today'],
+    ['purchase', 0, ' · due 01-12-2026 · Due today'],
+    ['sales', -3, ' · due 01-12-2026 3 days overdue'],
+    ['purchase', -3, ' · due 01-12-2026 3 days overdue'],
+  ] as const)('%s, due in %i days: reads "%s"', (voucher_type, due_in_days, text) => {
+    const html = render(invoice({ voucher_type, due_in_days, due_date: '2026-12-01' }));
+    expect(html.replace(/<[^>]+>/g, '')).toContain(`INV-2026-012${text}`);
+  });
+
+  test("a supplier's bill: what is left to pay, their own number, how late, and nobody to remind", () => {
+    const html = render(invoice({
+      voucher_type: 'purchase',
+      invoice_number: 'PUR-2026-004',
+      supplier_invoice_number: 'ST/114',
+      ledger_name: 'Shakti Traders',
+      due_in_days: -42,
+      ledger_payable_amount: 613,
+      ledger_net_receivable: -613,
+    }));
+    expect(html).toContain('<span class="invoice-row__price">₹613.00 to pay</span>');
+    expect(html).toContain('₹500.00 paid');
+    expect(html).toContain('PUR-2026-004 · Supplier&#x27;s bill ST/114 · due ');
+    expect(html).toMatch(/class="overdue-badge">.*42 days overdue</);
+    expect(html).toContain('href="/ledgers/7"');
+    expect(html).toContain('>View bill<');
+    for (const gone of ['WhatsApp', 'wa.me', 'phone number', 'Payment received', 'received', 'owe']) {
+      expect(html).not.toContain(gone);
+    }
+  });
+
+  test.each([
+    { payable: 613, net: -13, text: 'Demo Traders also owes you ₹600.00, so you owe ₹13.00 in all.' },
+    { payable: 613, net: 87, text: 'Demo Traders also owes you ₹700.00, so they owe you ₹87.00 in all.' },
+    { payable: 613, net: 0, text: 'Demo Traders also owes you ₹613.00, so in all you are even.' },
+    // Another unpaid bill of ₹1,000.00 from the same supplier counts too.
+    { payable: 1613, net: -1013, text: 'Demo Traders also owes you ₹600.00, so you owe ₹1,013.00 in all.' },
+  ])('a supplier who also owes you: $text', ({ payable, net, text }) => {
+    const html = render(invoice({ voucher_type: 'purchase', ledger_payable_amount: payable, ledger_net_receivable: net }));
+    expect(html).toContain(`>${text}<`);
+    expect(html).not.toMatch(/receivable|payable/);
+  });
+
+  test('a supplier with no name saved is called this party', () => {
+    const html = render(invoice({ voucher_type: 'purchase', ledger_name: null, ledger_payable_amount: 613, ledger_net_receivable: -13 }));
+    expect(html).toContain('>This party also owes you ₹600.00, so you owe ₹13.00 in all.<');
+  });
+
+  test('a customer you also owe keeps the same line', () => {
+    const html = render(invoice({ ledger_payable_amount: 60, ledger_net_receivable: 553 }));
+    expect(html).toContain('You also owe this party ₹60.00 (net ₹553.00 receivable)');
+  });
+
   test('stacks Dues rows up to 1000px in styles.css so tablet buttons do not cover customer names', () => {
     const css = readFileSync(resolve(__dirname, '../styles.css'), 'utf8');
     expect(css).toMatch(/@media \(max-width: 1000px\) \{\s*\.invoice-row--dues,\s*\.invoice-row--dues:has\(> \.invoice-row__actions\) \{\s*grid-template-columns: 1fr;/);

@@ -14,17 +14,26 @@ interface DueInvoiceRowProps {
   onRecordPayment: (invoice: Invoice) => void;
 }
 
+/** Who owes whom once every unpaid bill between the two, both ways, is counted. */
+function netInWords(net: number, currencyCode: string): string {
+  if (Math.abs(net) < 0.005) return 'in all you are even';
+  const amount = formatCurrency(Math.abs(net), currencyCode);
+  return net < 0 ? `you owe ${amount} in all` : `they owe you ${amount} in all`;
+}
+
 /**
  * One bill on the Dues page. It leads with the customer and the amount still
  * due (outstanding_amount), not the bill total, and gives one obvious next
  * step: a labelled "Remind on WhatsApp" button. Without a saved phone number
  * the button still works (wa.me asks which contact) and the row says why.
+ * A supplier's bill has nobody to remind, so it only offers "View bill".
  */
 export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onRecordPayment }: DueInvoiceRowProps) {
+  const toPay = invoice.voucher_type === 'purchase';
   const currency = invoice.company_currency_code || currencyCode;
   const number = invoice.invoice_number || `#${invoice.id}`;
   const customer = invoice.ledger_name || 'Unknown ledger';
-  const overdue = isOverdueInvoice(invoice);
+  const overdue = isOverdueInvoice(invoice, invoice.voucher_type);
   const ledgerPhone = invoice.ledger?.phone_number ?? null;
   const whatsappNumber = toWhatsAppNumber(ledgerPhone);
   const whatsappUrl = buildWhatsAppUrl(
@@ -45,6 +54,9 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
   const unusablePhone = !whatsappNumber && savedPhone.length > 0;
   const received = Number(invoice.paid_amount ?? 0);
   const customerPath = invoice.ledger_id ? `/ledgers/${invoice.ledger_id}` : null;
+  const ledgerNet = invoice.ledger_net_receivable ?? 0;
+  // On a sale, what we owe the party; on a supplier's bill, what they owe us.
+  const otherSide = toPay ? ledgerNet + (invoice.ledger_payable_amount ?? 0) : invoice.ledger_payable_amount ?? 0;
 
   return (
     <div className="invoice-row invoice-row--dues">
@@ -56,15 +68,16 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
         )}
         <span className="table-subtext">
           {number}
+          {toPay && invoice.supplier_invoice_number ? ` · Supplier's bill ${invoice.supplier_invoice_number}` : null}
           {' · due '}
           {formatInvoiceDateLabel(invoice.due_date)}
-          {' '}
-          {overdue ? <OverdueBadge invoice={invoice} /> : <span className="table-subtext">{dueBadgeLabel(invoice.due_in_days)}</span>}
+          {overdue ? ' ' : ' · '}
+          {overdue ? <OverdueBadge invoice={invoice} voucherType={invoice.voucher_type} /> : <span className="table-subtext">{dueBadgeLabel(invoice.due_in_days)}</span>}
         </span>
-        <span className="invoice-row__price">{formatCurrency(invoice.outstanding_amount, currency)} due</span>
+        <span className="invoice-row__price">{formatCurrency(invoice.outstanding_amount, currency)} {toPay ? 'to pay' : 'due'}</span>
         <span className="table-subtext">
           Bill {formatCurrency(invoice.total_amount, currency)}
-          {received >= 0.005 ? <>{' · '}{formatCurrency(received, currency)} received</> : null}
+          {received >= 0.005 ? <>{' · '}{formatCurrency(received, currency)} {toPay ? 'paid' : 'received'}</> : null}
         </span>
         {(invoice.tds_amount ?? 0) > 0 ? (
           <span className="table-subtext">
@@ -75,16 +88,22 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
             {formatCurrency(invoice.tds_amount ?? 0, currency)}
           </span>
         ) : null}
-        {(invoice.ledger_payable_amount ?? 0) > 0 ? (
+        {otherSide >= 0.005 ? (
           <span className="table-subtext">
-            You also owe this party {formatCurrency(invoice.ledger_payable_amount ?? 0, currencyCode)} (net{' '}
-            {formatCurrency(Math.abs(invoice.ledger_net_receivable ?? 0), currencyCode)}{' '}
-            {(invoice.ledger_net_receivable ?? 0) > 0 ? 'receivable' : 'payable'})
+            {toPay ? (
+              `${invoice.ledger_name || 'This party'} also owes you ${formatCurrency(otherSide, currencyCode)}, so ${netInWords(ledgerNet, currencyCode)}.`
+            ) : (
+              <>
+                You also owe this party {formatCurrency(otherSide, currencyCode)} (net{' '}
+                {formatCurrency(Math.abs(ledgerNet), currencyCode)}{' '}
+                {ledgerNet > 0 ? 'receivable' : 'payable'})
+              </>
+            )}
           </span>
         ) : null}
       </div>
       <div className="invoice-row__actions">
-        <a
+        {!toPay ? <a
           className="button button--primary button--small invoice-row__remind"
           href={whatsappUrl}
           target="_blank"
@@ -92,8 +111,8 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
           aria-label={`WhatsApp reminder to ${invoice.ledger_name || 'customer'}`}
         >
           Remind on WhatsApp
-        </a>
-        <div className="invoice-row__no-phone">
+        </a> : null}
+        {!toPay ? <div className="invoice-row__no-phone">
           {hasPhone ? (
             <small className="field-hint">WhatsApp number: {ledgerPhone}</small>
           ) : (
@@ -110,7 +129,7 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
               ) : null}
             </>
           )}
-        </div>
+        </div> : null}
         <div className="invoice-row__action-pair">
           {canRecordPayment(invoice) ? (
             <button
